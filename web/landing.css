@@ -363,3 +363,35 @@ em { font-style: normal; }
   .foot-inner { flex-direction: column; align-items: flex-start; gap: 16px; }
   .foot-links { margin-left: 0; gap: 16px; }
 }
+
+/* ============================ 开源入口 ============================ */
+.nav-gh { display: inline-flex; align-items: center; gap: 7px; }
+.nav-gh svg { flex: none; opacity: .9; }
+.repo {
+  display: grid; grid-template-columns: .95fr 1.05fr; gap: 48px; align-items: center;
+  border-top: 1px solid var(--line); padding-top: 46px;
+}
+.repo h2 { margin: 0 0 14px; font-size: 26px; letter-spacing: -.3px; }
+.repo p { margin: 0 0 12px; color: var(--ink-3); font-size: 14px; line-height: 1.75; }
+.repo p code { background: #eef2fb; padding: 1px 5px; border-radius: 5px; color: #2a4b8f; }
+.repo-note { font-size: 13px !important; color: #8a97b3 !important; }
+.repo-cards { display: grid; gap: 14px; }
+.repo-card {
+  display: flex; align-items: center; gap: 14px; padding: 18px 20px;
+  border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: var(--shadow);
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.repo-card:hover { transform: translateY(-2px); border-color: #c9d8ff; box-shadow: 0 12px 34px rgba(47, 107, 255, .12); }
+.repo-ico {
+  width: 38px; height: 38px; flex: none; border-radius: 10px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #4f7cff, #22c8e6); color: #fff; font: 700 12.5px/1 var(--mono); letter-spacing: .4px;
+}
+.repo-txt { min-width: 0; }
+.repo-txt b { display: block; font-size: 14.5px; color: #12203c; }
+.repo-txt span { display: block; font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+.repo-arrow { margin-left: auto; color: var(--blue); font-size: 17px; }
+@media (max-width: 900px) {
+  .repo { grid-template-columns: 1fr; gap: 24px; padding-top: 32px; }
+  .repo h2 { font-size: 22px; }
+  .nav-gh { display: none; }
+}
