@@ -110,6 +110,48 @@
     </section>
   </div>
 
+  <!-- 用量统计 -->
+  <section class="card" id="usageCard">
+    <div class="card-head">
+      <h2>用量统计</h2>
+      <span class="hint">按调用密钥归属统计；上游未返回 usage 的按字数估算</span>
+    </div>
+    <div class="usage-bar">
+      <div class="seg" id="usageSeg">
+        <button data-days="1">今日</button>
+        <button data-days="7" class="on">近 7 天</button>
+        <button data-days="30">近 30 天</button>
+      </div>
+      <button class="btn ghost sm" id="usageGlobal" hidden>只看全站</button>
+      <span class="hint" id="usageMeta">—</span>
+    </div>
+    <div class="kpis" id="usageKpis"></div>
+    <div class="chart" id="usageChart"></div>
+    <div class="usage-grid">
+      <div class="usage-block">
+        <h3>按通道</h3>
+        <div class="rank" id="usageProviders"></div>
+      </div>
+      <div class="usage-block">
+        <h3>按模型别名</h3>
+        <div class="rank" id="usageAliases"></div>
+      </div>
+      <div class="usage-block" id="usageUsersBlock" hidden>
+        <h3>按用户</h3>
+        <div class="rank" id="usageUsers"></div>
+      </div>
+    </div>
+    <div class="usage-block">
+      <h3>最近调用</h3>
+      <div class="table-wrap">
+        <table class="tbl usage-tbl">
+          <thead><tr><th>时间</th><th>别名</th><th>通道</th><th>状态</th><th>tokens</th><th>耗时</th></tr></thead>
+          <tbody id="usageRecent"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- 用法示例 -->
   <section class="card">
     <div class="card-head">

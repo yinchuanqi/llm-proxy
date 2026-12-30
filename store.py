@@ -73,6 +73,27 @@ CREATE TABLE IF NOT EXISTS client_keys(
 CREATE INDEX IF NOT EXISTS idx_alias_user ON aliases(user_id);
 CREATE INDEX IF NOT EXISTS idx_provider_alias ON providers(alias_id, priority);
 CREATE INDEX IF NOT EXISTS idx_key_user ON client_keys(user_id);
+
+-- 每次成功/失败的调用记一行；查询时按天聚合。量大就定期清理。
+CREATE TABLE IF NOT EXISTS usage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  alias_name TEXT NOT NULL DEFAULT '',
+  provider_name TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  stream INTEGER NOT NULL DEFAULT 0,
+  status INTEGER NOT NULL DEFAULT 200,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  estimated INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_usage_user_ts ON usage(user_id, ts);
+CREATE INDEX IF NOT EXISTS idx_usage_prov_ts ON usage(provider_name, ts);
+CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
 """
 
 
@@ -380,3 +401,93 @@ def import_legacy(cfg: dict) -> None:
             seed_from_config(uid, aliases, [k])
             continue
         seed_from_config(user["id"], aliases, [k])
+
+
+# ------------------------------------------------------------------ 用量统计
+def add_usage(user_id: int, alias_name: str, provider_name: str, model: str,
+              stream: bool, status: int, prompt: int = 0, completion: int = 0,
+              total: int = 0, latency_ms: int = 0, estimated: bool = False) -> None:
+    """记一条调用。任何异常都不能影响转发，调用方包在 try 里。"""
+    now = int(time.time())
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    prompt, completion = max(0, int(prompt or 0)), max(0, int(completion or 0))
+    total = max(0, int(total or 0)) or (prompt + completion)
+    with connect() as c:
+        c.execute("INSERT INTO usage(ts,day,user_id,alias_name,provider_name,model,stream,status,"
+                  "prompt_tokens,completion_tokens,total_tokens,latency_ms,estimated)"
+                  " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (now, day, user_id, alias_name[:64], provider_name[:64], model[:80],
+                   1 if stream else 0, int(status), prompt, completion, total,
+                   int(latency_ms), 1 if estimated else 0))
+
+
+def purge_usage(keep_days: int = 180) -> int:
+    cutoff = int(time.time()) - keep_days * 86400
+    with connect() as c:
+        cur = c.execute("DELETE FROM usage WHERE ts<?", (cutoff,))
+        return cur.rowcount
+
+
+def _sum_row(row) -> dict:
+    return {"requests": int(row["n"] or 0),
+            "prompt": int(row["p"] or 0),
+            "completion": int(row["c"] or 0),
+            "tokens": int(row["t"] or 0),
+            "errors": int(row["e"] or 0)}
+
+
+def usage_summary(user_id: int, days: int = 7, global_view: bool = False) -> dict:
+    """按天聚合的用量。start 取本地零点，避免“今日”只算半个自然日。"""
+    days = max(1, min(int(days), 90))
+    now = int(time.time())
+    midnight = time.mktime(time.strptime(time.strftime("%Y-%m-%d", time.localtime(now)), "%Y-%m-%d"))
+    start = int(midnight) - (days - 1) * 86400
+    where = "ts>=?" + ("" if global_view else " AND user_id=?")
+    args: list = [start] if global_view else [start, user_id]
+    base = ("SELECT COUNT(*) n, SUM(prompt_tokens) p, SUM(completion_tokens) c, SUM(total_tokens) t,"
+            " SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e FROM usage WHERE " + where)
+    with connect() as c:
+        totals = _sum_row(c.execute(base, args).fetchone())
+
+        daily_rows = c.execute(
+            "SELECT day, COUNT(*) n, SUM(prompt_tokens) p, SUM(completion_tokens) c, SUM(total_tokens) t,"
+            " SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e FROM usage WHERE " + where +
+            " GROUP BY day ORDER BY day", args).fetchall()
+        by_day = {r["day"]: _sum_row(r) for r in daily_rows}
+
+        by_provider = [dict(name=r["provider_name"] or "—", **_sum_row(r)) for r in c.execute(
+            "SELECT provider_name, COUNT(*) n, SUM(prompt_tokens) p, SUM(completion_tokens) c,"
+            " SUM(total_tokens) t, SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e"
+            " FROM usage WHERE " + where + " GROUP BY provider_name ORDER BY t DESC", args).fetchall()]
+
+        by_alias = [dict(name=r["alias_name"] or "—", **_sum_row(r)) for r in c.execute(
+            "SELECT alias_name, COUNT(*) n, SUM(prompt_tokens) p, SUM(completion_tokens) c,"
+            " SUM(total_tokens) t, SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e"
+            " FROM usage WHERE " + where + " GROUP BY alias_name ORDER BY t DESC", args).fetchall()]
+
+        by_user: list = []
+        if global_view:
+            by_user = [dict(name=(r["login"] or r["name"] or f"#{r['user_id']}"), user_id=r["user_id"],
+                            **{k: int(v or 0) for k, v in zip(
+                                ("requests", "prompt", "completion", "tokens", "errors"),
+                                (r["n"], r["p"], r["c"], r["t"], r["e"]))})
+                       for r in c.execute(
+                "SELECT u.id user_id, u.login, u.name, COUNT(*) n, SUM(g.prompt_tokens) p,"
+                " SUM(g.completion_tokens) c, SUM(g.total_tokens) t,"
+                " SUM(CASE WHEN g.status>=400 THEN 1 ELSE 0 END) e"
+                " FROM usage g LEFT JOIN users u ON u.id=g.user_id WHERE g.ts>=?"
+                " GROUP BY u.id ORDER BY t DESC", (start,)).fetchall()]
+
+        recent = [dict(ts=r["ts"], alias=r["alias_name"], provider=r["provider_name"],
+                       status=r["status"], tokens=r["total_tokens"], latency_ms=r["latency_ms"],
+                       stream=bool(r["stream"]), estimated=bool(r["estimated"]))
+                  for r in c.execute(
+            "SELECT * FROM usage WHERE " + where + " ORDER BY ts DESC LIMIT 20", args).fetchall()]
+
+    daily = []
+    for i in range(days):
+        day = time.strftime("%Y-%m-%d", time.localtime(start + i * 86400))
+        daily.append({"day": day, **by_day.get(day, {"requests": 0, "prompt": 0, "completion": 0,
+                                                     "tokens": 0, "errors": 0})})
+    return {"days": days, "totals": totals, "daily": daily,
+            "by_provider": by_provider, "by_alias": by_alias, "by_user": by_user, "recent": recent}

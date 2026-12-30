@@ -21,6 +21,7 @@
 - **流式正确性**：拿到上游第一块数据前可以安静换源；之后失败只回一个 error 帧，绝不把两段内容拼在一起。
 - **冷却**：连续失败的上游进入 `cooldown_seconds` 冷却，冷却期内直接跳过，不占超时预算。
 - **控制台**：别名增删改、上游上下移动调优先级、一键探活、成功率与首 token 耗时、密钥签发/取回/停用。
+- **用量统计**：今日 / 近 7 天 / 近 30 天，按通道、别名、用户三个维度拆解，含每日 tokens 趋势与最近调用明细；流式上游没回 `usage` 时按字数估算并标注 `≈`。
 - **登录**：接任意符合 [SSO 契约](docs/sso-contract.md) 的统一登录；仓库里带一个 80 行的 [最小实现](examples/mini-auth) 供本地试用。
 - **不把网关变跳板**：用户填的上游 `base_url` 会做内网/保留地址校验（写时 + 转发时各一次），自建内网模型可用环境变量显式放开。
 
@@ -112,6 +113,8 @@ users(id, sub, login, name, role, created_at, last_login)
 aliases(id, user_id, name, strategy, first_token_timeout, total_budget, cooldown_seconds, enabled)
 providers(id, user_id, alias_id, name, base_url, model, api_key, priority, timeout, path_suffix, extra_headers, enabled)
 client_keys(id, user_id, key, label, enabled, created_at, last_used_at)
+usage(id, ts, day, user_id, alias_name, provider_name, model, stream, status,
+      prompt_tokens, completion_tokens, total_tokens, latency_ms, estimated)
 ```
 
 - 新用户首次登录只拿到一个**空别名** + 一把自己的 key，系统不会克隆别人的上游拓扑。
@@ -133,7 +136,22 @@ docker logs -f llm-proxy              # [out] 行是每次转发
 - 已内置上游地址校验防 SSRF；但 DNS 可以在两次解析之间变化，生产上仍建议在容器/主机层限制出网。
 - 多租户部署请务必在反代上限流；网关本身不设每 key 配额。
 
-已知限制：统计是进程内存态，重启清零；单进程 + SQLite，不要开多副本。
+## 用量统计
+
+控制台「用量统计」卡片，以及 `GET /api/usage?days=7`：
+
+- 口径：每次调用结束按 **key 归属的用户** 记一行，带上别名、实际上游名、状态码、tokens、耗时。
+- tokens 优先取上游返回的 `usage`；流式请求若上游不回 usage，按输出字符数估算，界面上标 `≈`。
+- 失败调用（4xx/422、全上游不可用 503）也记一行，用于看错误率。
+- 数据保留 180 天，启动时自动清理；超过这个窗口的历史请另接时序库。
+
+![用量统计](docs/screenshot-usage.png)
+
+owner 打开「只看全站」后多出「按用户」一列：
+
+![全站用量](docs/screenshot-usage-global.png)
+
+已知限制：`/metrics` 是进程内存态，重启清零（用量表是持久化的，不受影响）；单进程 + SQLite，不要开多副本。
 
 ## License
 

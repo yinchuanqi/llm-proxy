@@ -512,12 +512,116 @@ function bindGlobal() {
   });
 }
 
+
+/* ------------------------------------------------------------ 用量统计 */
+S.usage = null;
+S.usageDays = Number(localStorage.getItem("llm_usage_days") || 7);
+S.usageGlobal = false;
+
+function fmtNum(n) {
+  n = Number(n || 0);
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e4) return (n / 1e3).toFixed(1) + "k";
+  return String(n);
+}
+
+function fmtTs(ts) {
+  const d = new Date(ts * 1000);
+  const p = (x) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function loadUsage() {
+  try {
+    const q = `/api/usage?days=${S.usageDays}${S.usageGlobal ? "&scope=global" : ""}`;
+    const j = await api(q);
+    S.usage = j;
+    renderUsageStats(j);
+  } catch (e) { /* 轮询失败静默 */ }
+}
+
+function rankRows(list, emptyText) {
+  if (!list || !list.length) return `<div class="rank-empty">${emptyText}</div>`;
+  const max = Math.max(1, ...list.map((x) => x.tokens));
+  return list.map((x) => {
+    const w = Math.max(2, Math.round((x.tokens / max) * 100));
+    return `<div class="rank-row">
+      <div class="rank-name" title="${esc(x.name)}">${esc(x.name)}</div>
+      <div class="rank-bar"><i style="width:${w}%"></i></div>
+      <div class="rank-val">${fmtNum(x.tokens)}<span>${x.requests} 次</span></div>
+    </div>`;
+  }).join("");
+}
+
+function renderUsageStats(j) {
+  const t = j.totals || {};
+  const okRate = t.requests ? ((1 - (t.errors || 0) / t.requests) * 100).toFixed(1) + "%" : "—";
+  const kpis = [
+    ["请求数", fmtNum(t.requests), `${t.errors || 0} 次失败`],
+    ["总 tokens", fmtNum(t.tokens), "输入 + 输出"],
+    ["输入 tokens", fmtNum(t.prompt), "prompt"],
+    ["输出 tokens", fmtNum(t.completion), "completion"],
+    ["成功率", okRate, ""],
+  ];
+  $("#usageKpis").innerHTML = kpis.map(([k, v, s]) =>
+    `<div class="kpi"><div class="kpi-k">${k}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s || "&nbsp;"}</div></div>`).join("");
+
+  const daily = j.daily || [];
+  const max = Math.max(1, ...daily.map((d) => d.tokens));
+  const step = daily.length > 10 ? Math.ceil(daily.length / 7) : 1;
+  $("#usageChart").innerHTML = `<div class="bars">` + daily.map((d, i) => {
+    const h = d.tokens ? Math.max(3, Math.round((d.tokens / max) * 100)) : 1;
+    const lab = daily.length === 1 ? "今天" : (i % step === 0 || i === daily.length - 1 ? d.day.slice(5) : "");
+    return `<div class="bar-col" title="${d.day} · ${fmtNum(d.tokens)} tokens · ${d.requests} 次">
+      <div class="bar" style="height:${h}%"></div><div class="bar-x">${lab}</div></div>`;
+  }).join("") + `</div>`;
+
+  $("#usageProviders").innerHTML = rankRows(j.by_provider, "这段时间还没有调用");
+  $("#usageAliases").innerHTML = rankRows(j.by_alias, "这段时间还没有调用");
+  const owner = j.role === "owner";
+  $("#usageGlobal").hidden = !owner;
+  $("#usageGlobal").classList.toggle("on", !!S.usageGlobal);
+  $("#usageGlobal").textContent = S.usageGlobal ? "全站（已开启）" : "只看全站";
+  $("#usageUsersBlock").hidden = !(owner && S.usageGlobal);
+  if (owner && S.usageGlobal) $("#usageUsers").innerHTML = rankRows(j.by_user, "暂无数据");
+
+  const recent = j.recent || [];
+  $("#usageRecent").innerHTML = recent.length ? recent.map((r) => `<tr>
+      <td class="mono">${fmtTs(r.ts)}</td>
+      <td>${esc(r.alias)}</td>
+      <td>${esc(r.provider)}</td>
+      <td><span class="badge ${r.status < 400 ? "ok" : "err"}">${r.status}</span></td>
+      <td>${r.estimated ? "≈" : ""}${fmtNum(r.tokens)}</td>
+      <td class="mono">${r.latency_ms} ms${r.stream ? " · 流" : ""}</td>
+    </tr>`).join("") : `<tr><td colspan="6" class="rank-empty">还没有调用记录</td></tr>`;
+
+  const scopeText = S.usageGlobal ? "全站" : "我的";
+  $("#usageMeta").textContent = `${scopeText} · 近 ${j.days} 天 · 每 60 秒刷新`;
+}
+
+function bindUsage() {
+  $$("#usageSeg button").forEach((b) => {
+    b.onclick = () => {
+      S.usageDays = Number(b.dataset.days);
+      localStorage.setItem("llm_usage_days", String(S.usageDays));
+      $$("#usageSeg button").forEach((x) => x.classList.toggle("on", x === b));
+      loadUsage();
+    };
+  });
+  $$("#usageSeg button").forEach((x) => x.classList.toggle("on", Number(x.dataset.days) === S.usageDays));
+  $("#usageGlobal").onclick = () => { S.usageGlobal = !S.usageGlobal; loadUsage(); };
+}
+
 /* ------------------------------------------------------------ 启动 */
 async function boot() {
   bindGlobal();
+  bindUsage();
   try {
     await load();
     S.poll = setInterval(refreshState, 8000);
+    loadUsage();
+    setInterval(loadUsage, 60000);
   } catch (e) {
     if (e.message !== "未登录") {
       $("#splashText").textContent = "加载失败：" + e.message;

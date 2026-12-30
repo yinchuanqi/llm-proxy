@@ -112,6 +112,40 @@ def check_upstream_url(base_url: str) -> str:
         return f"上游地址 {host} 解析到内网或保留地址，已拒绝；自建内网模型请设置 LLM_PROXY_ALLOW_PRIVATE_UPSTREAMS=1"
     return ""
 
+
+
+# ---------------------------------------------------------------- 用量记录
+def _usage_of(payload: dict) -> tuple[int, int, int]:
+    u = (payload or {}).get("usage") or {}
+    p = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+    c = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+    t = int(u.get("total_tokens") or 0) or (p + c)
+    return p, c, t
+
+
+def record_usage(user: dict, alias: dict, provider: dict, model: str, stream: bool,
+                 status: int, usage: tuple[int, int, int] | None, latency_ms: int,
+                 estimated: bool = False, prompt_hint: int = 0) -> None:
+    """写统计，失败绝不影响业务。"""
+    p, c, t = usage or (0, 0, 0)
+    if not t and prompt_hint:
+        p = prompt_hint
+    try:
+        store.add_usage(user["id"], alias.get("name") or "", provider.get("name") or "",
+                        model or provider.get("model") or "", stream, status,
+                        p, c, t, latency_ms, estimated)
+    except Exception as e:
+        print("[usage] record failed:", e, flush=True)
+
+
+def approx_tokens(text: str) -> int:
+    """没有 usage 时的兜底估算：中文按 ~1.5 字/token，英文按 ~4 字符/token。"""
+    if not text:
+        return 0
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    other = len(text) - cjk
+    return int(cjk / 1.5 + other / 4) + 1
+
 FAILOVER_STATUS = {401, 403, 404, 408, 409, 429, 500, 502, 503, 504}
 PASS_STATUS = {400, 413, 422}          # 调用方的问题，不换源
 
@@ -508,6 +542,22 @@ async def overview(request: Request) -> Response:
         "aliases": [_alias_view(a) for a in aliases], "keys": keys,
         "default_alias": (aliases[0]["name"] if aliases else ""),
     })
+
+
+@app.get("/api/usage")
+async def api_usage(request: Request) -> Response:
+    user, err = need_user(request)
+    if err:
+        return err
+    days = request.query_params.get("days") or "7"
+    try:
+        days = int(days)
+    except ValueError:
+        days = 7
+    global_view = request.query_params.get("scope") == "global" and user.get("role") == "owner"
+    data = store.usage_summary(user["id"], days, global_view)
+    return JSONResponse({"ok": True, "role": user.get("role") or "user",
+                         "scope": "global" if global_view else "self", **data})
 
 
 @app.get("/api/state")
@@ -937,9 +987,37 @@ async def _proxy_impl(req: Request, path: str) -> Response:
             st["last_ttft_ms"] = int((t0 - t_req) * 1000)
 
             async def gen():
+                buf = b""
+                found: dict | None = None
+                chars = 0
+
+                def scan(chunk: bytes) -> None:
+                    nonlocal buf, found, chars
+                    buf += chunk
+                    while b"\n" in buf:
+                        line, buf = buf.split(b"\n", 1)
+                        line = line.strip()
+                        if not line.startswith(b"data:"):
+                            continue
+                        raw = line[5:].strip()
+                        if not raw or raw == b"[DONE]":
+                            continue
+                        try:
+                            j = json.loads(raw)
+                        except ValueError:
+                            continue
+                        u = j.get("usage")
+                        if isinstance(u, dict) and (u.get("total_tokens") or u.get("prompt_tokens")):
+                            found = u
+                        for ch in j.get("choices") or []:
+                            d = ch.get("delta") or ch.get("message") or {}
+                            chars += len(str(d.get("content") or ""))
+
                 try:
+                    scan(first)
                     yield first
                     async for chunk in it:
+                        scan(chunk)
                         yield chunk
                 except Exception as e:          # 已经吐了数据，不能换源，只能报错收尾
                     payload = json.dumps({"error": {"message": f"上游流中断：{e}", "type": "upstream_error"}},
@@ -947,6 +1025,14 @@ async def _proxy_impl(req: Request, path: str) -> Response:
                     yield ("\n\ndata: " + payload + "\n\n").encode()
                 finally:
                     st["last_total_ms"] = int((time.time() - t0) * 1000)
+                    if found:
+                        record_usage(user, alias, p, str(body.get("model") or ""), True, 200,
+                                     _usage_of({"usage": found}), st["last_total_ms"])
+                    else:
+                        pt = approx_tokens(json.dumps(body.get("messages") or "", ensure_ascii=False))
+                        record_usage(user, alias, p, str(body.get("model") or ""), True, 200,
+                                     (pt, int(chars / 2.2) + 1, 0), st["last_total_ms"],
+                                     estimated=True, prompt_hint=pt)
                     try:
                         await resp.aclose()
                     finally:
@@ -956,6 +1042,8 @@ async def _proxy_impl(req: Request, path: str) -> Response:
                                      headers=passthrough_headers(resp, p, attempt),
                                      media_type=resp.headers.get("content-type", "text/event-stream"))
 
+        record_usage(user, alias, provs[0] if provs else {}, "", True, 503, None,
+                     int((time.time() - (deadline - budget)) * 1000))
         return JSONResponse({"error": {"message": "所有上游都不可用", "type": "upstream_unavailable",
                                        "attempts": attempts}}, status_code=503)
 
@@ -992,10 +1080,24 @@ async def _proxy_impl(req: Request, path: str) -> Response:
             st["ok"] += 1
             st["last_at"] = int(time.time())
             st["last_total_ms"] = int((time.time() - t0) * 1000)
+            try:
+                _payload = r.json()
+            except ValueError:
+                _payload = {}
+            _u = _usage_of(_payload)
+            if not _u[2]:
+                _text = "".join(str((c.get("message") or {}).get("content") or "")
+                                for c in (_payload.get("choices") or []))
+                _u = (approx_tokens(json.dumps(body.get("messages") or "", ensure_ascii=False)),
+                      approx_tokens(_text), 0)
+            record_usage(user, alias, p, str(body.get("model") or ""), False, 200,
+                         _u, st["last_total_ms"], estimated=not bool((_payload.get("usage") or {}).get("total_tokens")))
             return Response(content=r.content, status_code=200,
                             headers=passthrough_headers(r, p, attempt),
                             media_type=r.headers.get("content-type", "application/json"))
         if r.status_code in PASS_STATUS:
+            record_usage(user, alias, p, str(body.get("model") or ""), False, r.status_code,
+                         None, int((time.time() - t0) * 1000))
             return Response(content=r.content, status_code=r.status_code,
                             headers=passthrough_headers(r, p, attempt),
                             media_type=r.headers.get("content-type", "application/json"))
@@ -1018,6 +1120,10 @@ async def _lifespan(_app: FastAPI):
     cfg = load_cfg()
     store.import_legacy(cfg)
     print(f"[startup] db ready, users={store.count_users()}", flush=True)
+    try:
+        print(f"[startup] usage rows purged: {store.purge_usage(180)}", flush=True)
+    except Exception as e:
+        print("[startup] usage purge failed:", e, flush=True)
     yield
 
 
