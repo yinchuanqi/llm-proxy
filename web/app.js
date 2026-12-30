@@ -5,6 +5,34 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 const S = { ov: null, aliasId: null, dragId: null, poll: null, editingProv: null, editingAlias: null };
 
+/* 左侧菜单的四个页面：数据仍然一份（/api/overview），只是切显示 */
+const VIEWS = {
+  overview: { title: "概览", desc: "接入信息、当前状态与调用示例" },
+  models: { title: "模型与上游", desc: "每个别名是一条独立上游链，按优先级从 1 往下故障转移" },
+  usage: { title: "用量统计", desc: "按调用密钥归属统计 token 用量与成功率" },
+  keys: { title: "调用密钥", desc: "一把密钥对应一个用途，删除后使用它的下游立即失效" },
+};
+S.view = (location.hash.replace(/^#\//, "") in VIEWS) ? location.hash.replace(/^#\//, "") : (localStorage.getItem("llm_view") || "overview");
+if (!VIEWS[S.view]) S.view = "overview";
+
+function setView(name, opts = {}) {
+  if (!VIEWS[name]) name = "overview";
+  S.view = name;
+  localStorage.setItem("llm_view", name);
+  if (!opts.silent) {
+    const hash = "#/" + name;
+    if (location.hash !== hash) history.replaceState(null, "", hash);
+  }
+  $$("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === name));
+  $$(".view").forEach((v) => { v.hidden = v.dataset.view !== name; });
+  $("#pageTitle").textContent = VIEWS[name].title;
+  $("#pageDesc").textContent = VIEWS[name].desc;
+  if (name === "usage") loadUsage();
+  if (name === "keys" && S.ov) renderKeyList();
+  if (name === "models" && S.ov) { renderAliases(); renderDetail(); }
+  if (name === "overview" && S.ov) renderOvStats();
+}
+
 /* ------------------------------------------------------------ 基础 */
 async function api(path, method = "GET", body) {
   const opt = { method, headers: {}, credentials: "same-origin" };
@@ -85,6 +113,41 @@ function render() {
   renderAliases();
   renderDetail();
   renderUsage();
+  renderOvStats();
+  setView(S.view, { silent: true });
+  if (S.view === "keys") renderKeyList();
+  loadOvUsage();
+}
+
+/* 概览：四张状态卡，点哪张进哪页 */
+S.ovUsage = null;
+function renderOvStats() {
+  const ov = S.ov; if (!ov) return;
+  const al = ov.aliases || [];
+  const provs = al.reduce((n, a) => n + (a.providers || []).length, 0);
+  const flat = al.reduce((arr, a) => arr.concat(a.providers || []), []);
+  const okN = flat.filter((p) => p.health && p.health.ok === true).length;
+  const probedN = flat.filter((p) => p.health && (p.health.ok === true || p.health.ok === false)).length;
+  const keys = (ov.keys || []).length;
+  const u = S.ovUsage;
+  const today = u ? u.totals : null;
+  const cells = [
+    ["ov-models", "模型别名", al.length, `共 ${provs} 条上游`, "models"],
+    ["ov-providers", "上游通道", provs,
+      !provs ? "还没有上游" : probedN ? `${okN} / ${probedN} 条探测正常` : `${provs} 条待探测`, "models"],
+    ["ov-keys", "调用密钥", keys, keys ? "点击管理密钥" : "还没有密钥", "keys"],
+    ["ov-today", "今日 tokens", today ? fmtNum(today.tokens) : "—",
+      today ? `${fmtNum(today.requests)} 次调用 · 成功率 ${today.requests ? ((1 - (today.errors || 0) / today.requests) * 100).toFixed(0) + "%" : "—"}` : "点击查看用量", "usage"],
+  ];
+  const box = $("#ovStats");
+  box.innerHTML = cells.map(([id, k, v, s, view]) =>
+    `<div class="ov-cell" data-go="${view}"><k>${k}</k><v>${esc(v)}</v><s>${esc(s)}</s></div>`).join("");
+  $$("#ovStats .ov-cell").forEach((el) => { el.onclick = () => setView(el.dataset.go); });
+}
+
+async function loadOvUsage() {
+  try { S.ovUsage = await api("/api/usage?days=1"); if (S.view === "overview") renderOvStats(); }
+  catch (e) { /* 概览统计失败不打扰 */ }
 }
 
 function renderKeys() {
@@ -403,7 +466,7 @@ function openKeys() {
   $("#newKeyLabel").value = "";
   $("#keyErr").textContent = "";
   renderKeyList();
-  $("#modalKeys").hidden = false;
+  setView("keys");
 }
 
 function renderKeyList() {
@@ -477,6 +540,13 @@ async function createKey() {
 
 /* ------------------------------------------------------------ 事件绑定 */
 function bindGlobal() {
+  $$("#nav a").forEach((a) => {
+    a.onclick = (e) => { e.preventDefault(); setView(a.dataset.view); };
+  });
+  window.addEventListener("hashchange", () => {
+    const name = location.hash.replace(/^#\//, "");
+    if (VIEWS[name] && name !== S.view) setView(name, { silent: true });
+  });
   $("#btnNewAlias").onclick = () => openAlias(null);
   $("#btnAddProv").onclick = () => openProv(null);
   $("#btnAliasEdit").onclick = () => openAlias(aliasById(S.aliasId));
@@ -532,7 +602,8 @@ function fmtTs(ts) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-async function loadUsage() {
+async function loadUsage(force) {
+  if (!force && S.view !== "usage") return;   // 不在用量页就不打扰接口
   try {
     const q = `/api/usage?days=${S.usageDays}${S.usageGlobal ? "&scope=global" : ""}`;
     const j = await api(q);
@@ -620,8 +691,8 @@ async function boot() {
   try {
     await load();
     S.poll = setInterval(refreshState, 8000);
-    loadUsage();
     setInterval(loadUsage, 60000);
+    setInterval(loadOvUsage, 120000);
   } catch (e) {
     if (e.message !== "未登录") {
       $("#splashText").textContent = "加载失败：" + e.message;
