@@ -29,7 +29,7 @@
 ### 1. 起服务
 
 ```bash
-git clone https://github.com/<you>/llm-proxy.git && cd llm-proxy
+git clone https://github.com/yinchuanqi/llm-proxy.git && cd llm-proxy
 cp config.example.yaml config.yaml
 mkdir -p data
 docker compose up -d --build
