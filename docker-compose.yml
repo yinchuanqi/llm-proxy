@@ -1,0 +1,33 @@
+services:
+  llm-proxy:
+    build: .
+    image: llm-proxy:latest
+    container_name: llm-proxy
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    # 单进程 + SQLite，别开多副本
+    ports:
+      - "127.0.0.1:8910:8910"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+      - LLM_PROXY_DB=/data/llm-proxy.db
+      - LLM_PROXY_SECRET=/data/.session_secret
+      # 服务端换票走内网
+      - AUTHD_BASE_URL=http://127.0.0.1:8890
+      # 浏览器跳转走公网（没接 SSO 就填 demo 的 8891）
+      - AUTHD_PUBLIC_BASE=https://auth.example.com
+      - LLM_PROXY_APP=llm
+      - LLM_PROXY_PUBLIC_BASE=https://llm.example.com
+      # owner 名单：这些登录名可以在控制台“导入模板”
+      - LLM_PROXY_OWNERS=
+      # 自建内网模型（vLLM/Ollama）时才打开，否则保持关闭
+      - LLM_PROXY_ALLOW_PRIVATE_UPSTREAMS=0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8910/healthz')"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

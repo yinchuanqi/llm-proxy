@@ -1,0 +1,18 @@
+# 复制为 config.yaml 再改。运行期路由以 SQLite 为准，这个文件只做两件事：
+#   1) 首次启动时把老租户（固定 client key）导入成 legacy 用户，升级不断线；
+#   2) owner 账号点“导入模板”时，把这套含密钥的上游链复制到自己名下。
+listen: 127.0.0.1:8910
+
+# 下游固定凭证（可选）。留空则完全依赖控制台里签发的 key。
+client_keys: []
+#  - { key: sk-llm-please-change-me, tenant: legacy }
+
+aliases:
+  - name: default
+    strategy: priority
+    first_token_timeout: 15      # 第一个 token 多久没来就换下一家
+    total_budget: 180           # 整条链的总预算（秒）
+    cooldown_seconds: 60        # 连续失败后冷却多久
+    providers:
+      - { name: vendor-a, base_url: https://api.vendor-a.com/v1, model: some-model, api_key: "", priority: 1, timeout: 90 }
+      # - { name: vendor-b, base_url: https://api.vendor-b.com/v1, model: other-model, api_key: "", priority: 2, timeout: 90 }

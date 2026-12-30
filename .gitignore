@@ -1,0 +1,11 @@
+data/
+config.yaml
+*.db
+*.db-shm
+*.db-wal
+.session_secret
+__pycache__/
+*.pyc
+.venv/
+.env
+.DS_Store

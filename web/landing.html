@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>模型网关 · 把免费 Token 聚成一条稳定的 API</title>
+<meta name="description" content="LLM Proxy 是一个 OpenAI 兼容的多上游聚合代理：按优先级把免费/备用额度串成一条故障自动转移的调用链，换模型不用改代码。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231677ff'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/landing.css">
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="logo">◇</span>
+      <span class="brand-text">
+        <b>模型网关</b>
+        <i>LLM Proxy</i>
+      </span>
+    </a>
+    <nav class="nav-links">
+      <a href="#arch">架构</a>
+      <a href="#why">为什么聚合</a>
+      <a href="#feature">能力</a>
+      <a href="#start">接入</a>
+    </nav>
+    <div class="nav-act">
+      <span class="pill-live" id="livePill"><i></i>检测中</span>
+      <a class="btn btn-ghost" href="/sso/login?next=/console">登录</a>
+      <a class="btn btn-solid" href="/console">进入控制台</a>
+    </div>
+  </div>
+</header>
+
+<!-- ============================ hero ============================ -->
+<section class="hero">
+  <div class="hero-glow"></div>
+  <div class="hero-grid"></div>
+  <div class="hero-inner">
+    <div class="hero-copy">
+      <span class="tag"><i></i>OpenAI 兼容 · 免费额度聚合代理</span>
+      <h1>把零散的免费 Token<br><em>聚成一条稳定的 API</em></h1>
+      <p class="lead">
+        各家免费额度分散、限流各异、说断就断。LLM Proxy 把它们排成一条按优先级调度的调用链：
+        你的代码只认一个 Base URL 和一个模型名，背后的渠道挂了自动换下一条。
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-solid lg" href="/console">进入控制台</a>
+        <a class="btn btn-line lg" href="#arch">看代理架构</a>
+      </div>
+      <ul class="hero-facts">
+        <li><b>一个入口</b><span>换模型不改代码</span></li>
+        <li><b>故障转移</b><span>失败自动换源</span></li>
+        <li><b>流式直通</b><span>SSE 原样回传</span></li>
+        <li><b>各管各的</b><span>密钥与链路按账号隔离</span></li>
+      </ul>
+    </div>
+
+    <!-- 迷你架构图 -->
+    <div class="hero-art">
+      <svg viewBox="0 0 560 400" role="img" aria-label="请求从应用进入网关，再按优先级分发到多个上游渠道">
+        <defs>
+          <linearGradient id="gA" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#22c8e6"/>
+          </linearGradient>
+          <linearGradient id="gB" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity=".04"/>
+          </linearGradient>
+          <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="9"/>
+          </filter>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#6f8cff"/>
+          </marker>
+        </defs>
+
+        <rect x="1" y="1" width="558" height="398" rx="22" fill="#0e1428" stroke="#25304f"/>
+
+        <!-- client -->
+        <g>
+          <rect x="26" y="140" width="104" height="120" rx="14" fill="url(#gB)" stroke="#2c3857"/>
+          <text x="78" y="176" text-anchor="middle" fill="#dbe4ff" font-size="13" font-weight="600">你的应用</text>
+          <text x="78" y="198" text-anchor="middle" fill="#8b97b8" font-size="11">SDK / 脚本</text>
+          <text x="78" y="214" text-anchor="middle" fill="#8b97b8" font-size="11">IDE 插件</text>
+          <text x="78" y="238" text-anchor="middle" fill="#6f8cff" font-size="10.5" font-family="ui-monospace,monospace">Bearer sk-…</text>
+        </g>
+
+        <!-- gateway -->
+        <g>
+          <rect x="196" y="86" width="168" height="228" rx="18" fill="#121a33" stroke="#35508f"/>
+          <rect x="196" y="86" width="168" height="228" rx="18" fill="url(#gA)" opacity=".07"/>
+          <circle cx="220" cy="114" r="9" fill="url(#gA)"/>
+          <text x="250" y="112" fill="#eaf0ff" font-size="13" font-weight="700">LLM Proxy</text>
+          <text x="250" y="129" fill="#7f8db0" font-size="10.5">聚合代理网关</text>
+
+          <g font-size="11" fill="#a9b6d6">
+            <rect x="212" y="146" width="136" height="30" rx="8" fill="#18213d" stroke="#2b3a60"/>
+            <text x="222" y="165">① 校验密钥 → 认租户</text>
+            <rect x="212" y="184" width="136" height="30" rx="8" fill="#18213d" stroke="#2b3a60"/>
+            <text x="222" y="203">② 选别名 → 取上游链</text>
+            <rect x="212" y="222" width="136" height="30" rx="8" fill="#18213d" stroke="#2b3a60"/>
+            <text x="222" y="241">③ 按优先级调度</text>
+          </g>
+          <rect x="212" y="266" width="136" height="30" rx="8" fill="#182a3d" stroke="#2b4a60"/>
+          <text x="280" y="285" text-anchor="middle" fill="#5fd7c9" font-size="11">失败换源 · 冷却保护</text>
+        </g>
+
+        <!-- upstreams -->
+        <g>
+          <rect x="404" y="70" width="132" height="62" rx="13" fill="#122a22" stroke="#2c5747"/>
+          <text x="470" y="94" text-anchor="middle" fill="#c9f0e2" font-size="12" font-weight="600">渠道 1 · 免费</text>
+          <text x="470" y="113" text-anchor="middle" fill="#6fbfa4" font-size="10.5">priority 1</text>
+
+          <rect x="404" y="166" width="132" height="62" rx="13" fill="#1a2138" stroke="#33406a"/>
+          <text x="470" y="190" text-anchor="middle" fill="#d7def7" font-size="12" font-weight="600">渠道 2 · 备用</text>
+          <text x="470" y="209" text-anchor="middle" fill="#8292bd" font-size="10.5">priority 2</text>
+
+          <rect x="404" y="262" width="132" height="62" rx="13" fill="#1a2138" stroke="#33406a"/>
+          <text x="470" y="286" text-anchor="middle" fill="#d7def7" font-size="12" font-weight="600">渠道 3 · 兜底</text>
+          <text x="470" y="305" text-anchor="middle" fill="#8292bd" font-size="10.5">priority 3</text>
+        </g>
+
+        <!-- links -->
+        <path d="M130 200 H196" stroke="#6f8cff" stroke-width="1.6" marker-end="url(#arrow)"/>
+        <path d="M364 200 C384 200 384 101 404 101" stroke="#4f7cff" stroke-width="1.6" marker-end="url(#arrow)"/>
+        <path d="M364 200 C384 200 384 197 404 197" stroke="#5c6b96" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+        <path d="M364 200 C384 200 384 293 404 293" stroke="#5c6b96" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+        <text x="280" y="356" text-anchor="middle" fill="#4f5e82" font-size="10.5">上游返回的流式数据，经同一连接原样回传</text>
+      </svg>
+      <div class="art-note">请求只打一个域名，路由与降级全在网关里完成</div>
+    </div>
+  </div>
+
+  <div class="hero-strip">
+    <div class="strip-inner">
+      <span>兼容 OpenAI 协议</span><i>·</i>
+      <span>支持 stream 流式</span><i>·</i>
+      <span>按优先级故障转移</span><i>·</i>
+      <span>密钥只存自己的库</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 架构 ============================ -->
+<section class="sec" id="arch">
+  <div class="sec-head">
+    <span class="kicker">ARCHITECTURE</span>
+    <h2>一次请求，在网关里走三步</h2>
+    <p>下游看到的永远是同一套 OpenAI 接口；上游怎么排、谁先谁后、谁挂了，都由控制台里的链路决定。</p>
+  </div>
+
+  <div class="diagram card">
+    <svg viewBox="0 0 1040 300" role="img" aria-label="完整代理链路示意">
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#8fa4d8"/>
+        </marker>
+      </defs>
+      <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif">
+        <!-- step1 -->
+        <rect x="24" y="86" width="196" height="128" rx="16" fill="#f4f7ff" stroke="#d9e2f7"/>
+        <text x="44" y="120" fill="#1b2b4d" font-size="14" font-weight="700">① 调用方</text>
+        <text x="44" y="146" fill="#5a6d8f" font-size="12">POST /v1/chat/completions</text>
+        <text x="44" y="168" fill="#5a6d8f" font-size="12">Authorization: Bearer</text>
+        <text x="44" y="190" fill="#8b9ab8" font-size="11">模型名填自己的别名</text>
+
+        <!-- step2 -->
+        <rect x="288" y="60" width="392" height="180" rx="18" fill="#ffffff" stroke="#c9d6f2"/>
+        <text x="312" y="94" fill="#1b2b4d" font-size="14" font-weight="700">② 网关 LLM Proxy</text>
+        <g font-size="12" fill="#465a7d">
+          <text x="312" y="124">· key → 账号，取出这个账号的链路</text>
+          <text x="312" y="150">· 别名 → 按 priority 升序排队</text>
+          <text x="312" y="176">· 首块数据前可静默换源，之后才报错</text>
+          <text x="312" y="202">· 连续失败进冷却，避免一直撞墙</text>
+        </g>
+        <rect x="312" y="214" width="344" height="1" fill="#e7edf9"/>
+
+        <!-- step3 -->
+        <rect x="748" y="40" width="268" height="220" rx="16" fill="#f7fbf9" stroke="#d6ece2"/>
+        <text x="768" y="74" fill="#184034" font-size="14" font-weight="700">③ 上游渠道链</text>
+        <g font-size="12">
+          <rect x="768" y="88" width="228" height="40" rx="9" fill="#ffffff" stroke="#cfe8dc"/>
+          <text x="784" y="113" fill="#2c6350">渠道 1 · 免费额度</text>
+          <rect x="768" y="136" width="228" height="40" rx="9" fill="#ffffff" stroke="#e3e9f3"/>
+          <text x="784" y="161" fill="#5a6d8f">渠道 2 · 备用</text>
+          <rect x="768" y="184" width="228" height="40" rx="9" fill="#ffffff" stroke="#e3e9f3"/>
+          <text x="784" y="209" fill="#5a6d8f">渠道 3 · 兜底</text>
+        </g>
+        <text x="768" y="246" fill="#93a3bd" font-size="11">任一条可用，这次调用就成功</text>
+
+        <!-- arrows -->
+        <path d="M222 150 H286" stroke="#8fa4d8" stroke-width="1.8" marker-end="url(#a2)"/>
+        <path d="M682 150 H746" stroke="#8fa4d8" stroke-width="1.8" marker-end="url(#a2)"/>
+        <text x="238" y="140" fill="#9aa9c6" font-size="10.5">HTTPS</text>
+        <text x="700" y="140" fill="#9aa9c6" font-size="10.5">调度</text>
+        <path d="M860 128 V136" stroke="#b7d8c9" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a2)"/>
+        <path d="M860 176 V184" stroke="#cfd8e7" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a2)"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="three">
+    <article>
+      <h3>入口只有一个</h3>
+      <p>Base URL 固定 <code>https://llm.example.com/v1</code>，模型名用你自己起的别名。以后加渠道、换厂商、调顺序，下游一行代码都不用改。</p>
+    </article>
+    <article>
+      <h3>顺序由你定</h3>
+      <p>每个别名底下挂一条上游链，优先级 1 打到 2 再打到 3。免费额度先顶上，用尽或报错才往下走。</p>
+    </article>
+    <article>
+      <h3>断了也不惊动你</h3>
+      <p>429、5xx、连不上都会换源重试；只有拿到第一块数据之后才不能换，此时报错会明确告诉你哪条链路出了问题。</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ 为什么聚合 ============================ -->
+<section class="sec alt" id="why">
+  <div class="sec-head">
+    <span class="kicker">WHY AGGREGATE</span>
+    <h2>免费 Token 的问题不在“免费”，在“散”</h2>
+  </div>
+  <div class="why-grid">
+    <div class="why-card">
+      <span class="n">01</span>
+      <h3>散在十几个平台</h3>
+      <p>每个平台一个密钥、一套限流、一种模型名。代码里到处是 if/else，加一个渠道就要改一次配置。</p>
+      <span class="fix">→ 统一成一个域名、一把密钥、一个模型名</span>
+    </div>
+    <div class="why-card">
+      <span class="n">02</span>
+      <h3>额度说完就完</h3>
+      <p>免费额度有日限、有并发限，跑批量任务时最容易在半夜断掉，第二天才发现整批失败。</p>
+      <span class="fix">→ 排好备胎，主渠道限流就自动降级</span>
+    </div>
+    <div class="why-card">
+      <span class="n">03</span>
+      <h3>密钥不该写在代码里</h3>
+      <p>上游密钥散落在各个脚本、笔记本、CI 变量里，换一次要翻十个地方。</p>
+      <span class="fix">→ 上游密钥收在网关库里，下游只拿自己的 sk-llm-…</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 能力 ============================ -->
+<section class="sec" id="feature">
+  <div class="sec-head">
+    <span class="kicker">FEATURES</span>
+    <h2>控制台里真正在用的几件事</h2>
+  </div>
+  <div class="feat-grid">
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h11a3 3 0 0 1 3 3v0"/><path d="M15 4l4 4-4 4"/><path d="M20 16H9a3 3 0 0 1-3-3v0"/><path d="M9 20l-4-4 4-4"/></svg></div>
+      <h3>优先级故障转移</h3>
+      <p>按 <code>priority,id</code> 升序尝试，遇到 401/403/404/408/409/429/5xx 或连接失败就换下一条。</p>
+    </article>
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.2l2.6 1.6"/></svg></div>
+      <h3>冷却与自愈</h3>
+      <p>连续失败达阈值进入冷却（默认 60s），期间跳过该渠道，冷却结束自动重新参与调度。</p>
+    </article>
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 9c2.2-2 4.4-2 6.6 0S13.8 11 16 9s4.4-2 5 0"/><path d="M3 15c2.2-2 4.4-2 6.6 0S13.8 17 16 15s4.4-2 5 0"/></svg></div>
+      <h3>流式原样透传</h3>
+      <p>SSE 逐块转发，不做重组；首块数据之前仍可换源，之后失败只补一帧 error，不会污染半截内容。</p>
+    </article>
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg></div>
+      <h3>多租户隔离</h3>
+      <p>一把 key 对应一个账号，链路、密钥、调用统计彼此不可见，互不影响。</p>
+    </article>
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2" stroke-linecap="round"/></svg></div>
+      <h3>一键实测</h3>
+      <p>每条上游都能在控制台点「测试」真实打一次请求，看到首 token 耗时与总耗时，不用另开终端。</p>
+    </article>
+    <article class="feat">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L5 8l4 4"/><path d="M5 8h9a5 5 0 0 1 5 5v1"/><path d="M15 20l4-4-4-4" opacity=".25"/><path d="M4.5 17.5h8"/></svg></div>
+      <h3>为下游省事</h3>
+      <p><code>/v1/models</code> 直接列出你启用的别名，OpenAI SDK、LangChain、Continue 这些都能直接接。</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ 接入 ============================ -->
+<section class="sec alt" id="start">
+  <div class="sec-head">
+    <span class="kicker">QUICK START</span>
+    <h2>三行代码换掉原来的 base_url</h2>
+    <p>登录控制台拿到自己的密钥和别名，剩下的就是填空。</p>
+  </div>
+  <div class="codecard">
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-tab="py">Python</button>
+      <button class="tab" data-tab="curl">curl</button>
+      <button class="tab" data-tab="js">Node.js</button>
+    </div>
+    <pre class="code on" id="code-py"><code><span class="c"># pip install openai</span>
+<span class="k">from</span> openai <span class="k">import</span> OpenAI
+
+client = OpenAI(
+    base_url=<span class="s">"https://llm.example.com/v1"</span>,
+    api_key=<span class="s">"sk-llm-你的密钥"</span>,   <span class="c"># 控制台里创建</span>
+)
+resp = client.chat.completions.create(
+    model=<span class="s">"default"</span>,              <span class="c"># 你的模型别名</span>
+    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"你好"</span>}],
+    stream=<span class="k">True</span>,
+)</code></pre>
+    <pre class="code" id="code-curl"><code>curl https://llm.example.com/v1/chat/completions \
+  -H <span class="s">"Authorization: Bearer sk-llm-你的密钥"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{
+    "model": "default",
+    "messages": [{"role": "user", "content": "你好"}]
+  }'</span></code></pre>
+    <pre class="code" id="code-js"><code><span class="k">import</span> OpenAI <span class="k">from</span> <span class="s">"openai"</span>;
+
+<span class="k">const</span> client = <span class="k">new</span> OpenAI({
+  baseURL: <span class="s">"https://llm.example.com/v1"</span>,
+  apiKey: <span class="s">"sk-llm-你的密钥"</span>,
+});
+
+<span class="k">const</span> stream = <span class="k">await</span> client.chat.completions.create({
+  model: <span class="s">"default"</span>,
+  messages: [{ role: <span class="s">"user"</span>, content: <span class="s">"你好"</span> }],
+  stream: <span class="k">true</span>,
+});</code></pre>
+  </div>
+</section>
+
+<!-- ============================ 边界 ============================ -->
+<section class="sec">
+  <div class="scope">
+    <div>
+      <h2>把话说清楚</h2>
+      <p>这个网关是给个人和小团队自己用的聚合器，不是对外售卖的中转站。</p>
+    </div>
+    <ul class="scope-list">
+      <li><b>不保证无限额度</b><span>上游给多少就是多少，用完了链路会告诉你，而不是悄悄降级到别的模型。</span></li>
+      <li><b>不做模型能力兜底</b><span>不同渠道的同名模型能力可能有差别，重要任务建议在链尾放一条你信得过的通道。</span></li>
+      <li><b>上游密钥不出网关</b><span>控制台只回显打码值；只有白名单账号能导入带密钥的完整模板。</span></li>
+    </ul>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="foot-inner">
+    <div class="brand">
+      <span class="logo">◇</span>
+      <div><b>模型网关</b><i>LLM Proxy · 免费额度聚合代理</i></div>
+    </div>
+    <div class="foot-links">
+      <a href="/console">控制台</a>
+      <a href="/v1/models">GET /v1/models</a>
+      <a href="/healthz">健康检查</a>
+      <a href="https://auth.example.com">统一登录</a>
+    </div>
+  </div>
+  <div class="foot-note">OpenAI 兼容接口 · 多上游故障转移 · 数据与密钥留在自己的服务器上</div>
+</footer>
+
+<script>
+// 顶栏滚动阴影
+const nav = document.getElementById("nav");
+addEventListener("scroll", () => nav.classList.toggle("scrolled", scrollY > 8), { passive: true });
+
+// 在线状态
+fetch("/healthz", { cache: "no-store" })
+  .then((r) => r.json())
+  .then((d) => {
+    const el = document.getElementById("livePill");
+    if (d && d.ok) { el.classList.add("ok"); el.innerHTML = "<i></i>网关在线"; }
+    else { el.classList.add("bad"); el.innerHTML = "<i></i>状态未知"; }
+  })
+  .catch(() => {
+    const el = document.getElementById("livePill");
+    el.classList.add("bad"); el.innerHTML = "<i></i>状态未知";
+  });
+
+// 代码 tab
+document.querySelectorAll(".tab").forEach((t) => {
+  t.onclick = () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === t));
+    document.querySelectorAll(".code").forEach((c) => c.classList.toggle("on", c.id === "code-" + t.dataset.tab));
+  };
+});
+
+// 轻量入场
+const io = new IntersectionObserver((es) => {
+  es.forEach((e) => e.isIntersecting && e.target.classList.add("in"));
+}, { threshold: 0.12 });
+document.querySelectorAll(".sec, .why-card, .feat, .codecard").forEach((el) => { el.classList.add("reveal"); io.observe(el); });
+</script>
+</body>
+</html>

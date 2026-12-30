@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1677ff">
+<title>模型网关 · 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231677ff'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/" title="返回首页">
+      <span class="logo">◇</span>
+      <div>
+        <div class="brand-title">模型网关</div>
+        <div class="brand-sub">LLM Proxy · 多上游故障转移</div>
+      </div>
+    </a>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+
+<main class="wrap" id="app" hidden>
+
+  <!-- 接入信息 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>接入信息</h2>
+      <span class="hint">下游用 OpenAI 兼容协议直连，模型名填你自己的别名</span>
+    </div>
+    <div class="connect-grid">
+      <div class="field">
+        <label>Base URL</label>
+        <div class="copyline">
+          <code id="baseUrl">https://llm.example.com/v1</code>
+          <button class="btn ghost sm" data-copy="baseUrl">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>模型别名</label>
+        <div class="copyline">
+          <code id="modelAlias">—</code>
+          <button class="btn ghost sm" data-copy="modelAlias">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>调用密钥</label>
+        <div class="copyline">
+          <select id="keySelect" class="input"></select>
+          <button class="btn ghost sm" id="btnKeyCopy">复制</button>
+          <button class="btn ghost sm" id="btnKeyManage">管理</button>
+        </div>
+      </div>
+    </div>
+    <p class="tip" id="keyWarn">密钥只在创建时显示一次；这里显示的是打码后的样子，点「管理」可以新建或删除。</p>
+  </section>
+
+  <!-- 主区：别名 + 上游链 -->
+  <div class="main-grid">
+    <aside class="card side">
+      <div class="card-head tight">
+        <h2>我的模型</h2>
+        <span style="display:flex;gap:6px">
+          <button class="btn ghost sm" id="btnImportTpl" hidden>导入模板</button>
+          <button class="btn sm" id="btnNewAlias">+ 新建</button>
+        </span>
+      </div>
+      <div id="aliasList" class="alias-list"></div>
+      <p class="side-foot">每个别名是一条独立的上游链，按优先级从 1 往下依次尝试。</p>
+    </aside>
+
+    <section class="card detail" id="detail">
+      <div class="empty" id="detailEmpty">左侧还没有模型别名，先新建一个。</div>
+      <div id="detailBody" hidden>
+        <div class="detail-head">
+          <div class="detail-title">
+            <h2 id="aliasName">—</h2>
+            <span class="badge" id="aliasState">—</span>
+          </div>
+          <div class="detail-actions">
+            <button class="btn ghost sm" id="btnAliasEdit">设置</button>
+            <button class="btn ghost sm danger" id="btnAliasDel">删除</button>
+          </div>
+        </div>
+
+        <div class="chain-meta" id="chainMeta"></div>
+
+        <div class="table-wrap">
+          <table class="tbl" id="provTable">
+            <thead>
+              <tr>
+                <th class="col-drag"></th>
+                <th class="col-no">优先级</th>
+                <th>名称 / 密钥</th>
+                <th>上游模型</th>
+                <th class="col-url">Base URL</th>
+                <th class="col-state">状态</th>
+                <th class="col-act">操作</th>
+              </tr>
+            </thead>
+            <tbody id="provBody"></tbody>
+          </table>
+          <div class="empty small" id="provEmpty">这条链还没有上游，点下面的按钮加第一个。</div>
+        </div>
+        <button class="btn block ghost" id="btnAddProv">+ 添加上游</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 用法示例 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>怎么用</h2>
+      <span class="hint">Python / curl 二选一，替换掉密钥即可</span>
+    </div>
+    <pre class="code" id="usageCode"></pre>
+  </section>
+</main>
+
+<!-- 首屏加载 / 未登录 -->
+<div class="splash" id="splash">
+  <div class="splash-inner">
+    <div class="splash-card">
+      <div class="splash-brand">
+        <span class="logo">◇</span>
+        <div class="splash-brand-txt">
+          <b>模型网关</b>
+          <i>LLM Proxy · 控制台</i>
+        </div>
+      </div>
+      <div class="spinner"></div>
+      <h1 id="splashTitle">正在打开控制台</h1>
+      <p id="splashText">正在确认登录状态…</p>
+      <a class="btn block" id="splashLogin" href="/sso/login?next=/console" hidden>用统一登录账号登录</a>
+      <div class="splash-foot">
+        <a href="/">回首页看架构</a>
+        <span>·</span>
+        <a href="https://auth.example.com">统一登录</a>
+      </div>
+    </div>
+    <div class="splash-note">登录后可以管理模型别名、上游优先级和自己的调用密钥</div>
+  </div>
+</div>
+
+<!-- 模态框：上游 -->
+<div class="modal" id="modalProv" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="provTitle">添加上游</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label>名称 <span class="req">*</span><span class="hint">用于识别，如 scnet-glm</span></label>
+      <input class="input" id="pName" placeholder="scnet-glm">
+      <label>Base URL <span class="req">*</span><span class="hint">要带版本段，如 https://api.openai.com/v1</span></label>
+      <input class="input" id="pBase" placeholder="https://api.example.com/v1">
+      <label>上游模型名 <span class="req">*</span><span class="hint">请求会改写成这个名字</span></label>
+      <input class="input" id="pModel" placeholder="GLM-5.3-Flash">
+      <label>API Key <span class="req" id="pKeyReq">*</span><span class="hint" id="pKeyHint">留空表示不修改</span></label>
+      <input class="input" id="pKey" placeholder="sk-..." autocomplete="off">
+      <div class="row2">
+        <div>
+          <label>超时（秒）</label>
+          <input class="input" id="pTimeout" type="number" min="5" max="600" value="90">
+        </div>
+        <div>
+          <label>路径覆盖 <span class="hint">一般留空</span></label>
+          <input class="input" id="pSuffix" placeholder="如 v1/chat/completions">
+        </div>
+      </div>
+      <label class="switch-line"><input type="checkbox" id="pEnabled" checked> 启用这条上游</label>
+      <div class="modal-err" id="provErr"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn" id="btnProvSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 模态框：别名 -->
+<div class="modal" id="modalAlias" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="aliasTitle">新建模型别名</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label>别名 <span class="req">*</span><span class="hint">下游请求里 model 字段就填它</span></label>
+      <input class="input" id="aName" placeholder="default">
+      <div class="row2">
+        <div>
+          <label>首 token 超时（秒）</label>
+          <input class="input" id="aTtft" type="number" min="3" max="120" value="15">
+        </div>
+        <div>
+          <label>整链总预算（秒）</label>
+          <input class="input" id="aBudget" type="number" min="10" max="900" value="180">
+        </div>
+      </div>
+      <label>连续 3 次失败后的冷却（秒）</label>
+      <input class="input" id="aCooldown" type="number" min="0" max="3600" value="60">
+      <div class="modal-err" id="aliasErr"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn" id="btnAliasSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 模态框：密钥管理 -->
+<div class="modal" id="modalKeys" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3>调用密钥</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="key-new">
+        <input class="input" id="newKeyLabel" placeholder="用途备注，如 gis-mcp / 本地测试">
+        <button class="btn sm" id="btnNewKey">新建密钥</button>
+      </div>
+      <div id="keyList" class="key-list"></div>
+      <div class="modal-err" id="keyErr"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 模态框：新建密钥结果 -->
+<div class="modal" id="modalKeyOnce" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3>新密钥（只显示这一次）</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <p class="tip">复制保存好，关掉之后只能看到打码后的值。</p>
+      <div class="copyline"><code id="onceKey" class="key-full"></code><button class="btn ghost sm" data-copy="onceKey">复制</button></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
